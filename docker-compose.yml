@@ -1,0 +1,35 @@
+# =============================================================================
+# DOCKER-COMPOSE.YML - Orquestador de Servicios Locales
+# =============================================================================
+# Aquí definimos todos los "jugadores" que necesitan estar vivos para que el 
+# sistema funcione en tu computadora.
+# =============================================================================
+
+services:
+  # SERVICIO 1: Nuestra API de C#
+  api-taskmanager:
+    # 'build: .' le dice que busque el 'Dockerfile' en esta misma carpeta.
+    build: .
+
+    # Nombre del contenedor cuando esté corriendo.
+    container_name: taskmanager-backend
+
+    # Mapeo de puertos: [Puerto de tu Windows] : [Puerto dentro de Docker]
+    # Si vas a http://localhost:8080 en tu navegador, Docker te llevará al 8080 de la API.
+    ports:
+      - "8080:8080"
+
+    # Variables de entorno para que la API sepa que está en desarrollo.
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+    # (OPCIONAL) Si tuviéramos base de datos, pondríamos 'depends_on' aquí.
+    # depends_on:
+    #   - db-sqlserver
+
+    # =============================================================================
+    # COMANDOS ÚTILES PARA EL ALUMNO:
+    # 1. 'docker-compose up'      -> Enciende todo y ves los logs en vivo.
+    # 2. 'docker-compose up -d'   -> Enciende todo en segundo plano (vuelve a tu terminal).
+    # 3. 'docker-compose down'    -> Apaga y destruye los contenedores (limpieza).
+    # =============================================================================

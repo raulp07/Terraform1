@@ -1,0 +1,93 @@
+# ============================================================================
+# ARCHIVO: docker/docker-compose.yml
+# PROPÓSITO: Definir todos los servicios que necesitamos y cómo se conectan
+# ============================================================================
+#
+# ¿QUÉ ES DOCKER COMPOSE?
+# Es una herramienta que te permite definir y ejecutar múltiples contenedores
+# Docker con un solo comando. En lugar de iniciar cada servicio manualmente,
+# defines todo en este archivo y ejecutas "docker compose up".
+
+version: '3.8' # Versión del formato de Docker Compose
+
+services:
+  # Aquí definimos cada "servicio" (contenedor) que necesitamos
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # REDIS - Base de datos en memoria para cache
+  # ══════════════════════════════════════════════════════════════════════════
+  redis:
+    # La "imagen" es como un template prefabricado. Usamos la versión 7.0 de Redis
+    # "alpine" es una versión muy pequeña de Linux (5MB vs 100MB+)
+    image: redis:7.0-alpine
+
+    # Nombre que tendrá el contenedor cuando lo ejecutemos
+    container_name: smart-assistant-redis
+
+    # Puertos: "host:contenedor"
+    # Esto significa: el puerto 6379 de tu PC apunta al 6379 del contenedor
+    ports:
+      - "6379:6379"
+
+    # Volúmenes: guardar datos fuera del contenedor
+    # Si el contenedor se borra, los datos en "redis_data" se mantienen
+    volumes:
+      - redis_data:/data
+
+    # Comando a ejecutar cuando inicia el contenedor
+    # "--appendonly yes" significa: guardar datos en disco además de RAM
+    command: redis-server --appendonly yes
+
+    # Healthcheck: Docker verifica periódicamente si el servicio está bien
+    # "redis-cli ping" debería responder "PONG" si Redis funciona
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s # Verificar cada 10 segundos
+      timeout: 5s # Si tarda más de 5 segundos, es fallo
+      retries: 3 # 3 fallos seguidos = servicio no saludable
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # WHISPER - Servicio de Speech-to-Text (convertir audio a texto)
+  # ══════════════════════════════════════════════════════════════════════════
+  whisper:
+    # Imagen comunitaria que expone Whisper como una API web
+    image: onerahmet/openai-whisper-asr-webservice:latest
+    container_name: smart-assistant-whisper
+    ports:
+      - "9000:9000" # Puerto donde escucha Whisper
+    environment:
+      # Variables de entorno = configuración del contenedor
+      - ASR_MODEL=base
+        # Modelo "base" es un balance entre velocidad y precisión
+        # Opciones: tiny (más rápido), small, medium, large (más preciso)
+      - ASR_ENGINE=openai_whisper
+
+  # ══════════════════════════════════════════════════════════════════════════
+  # API - Nuestra aplicación principal en .NET
+  # ══════════════════════════════════════════════════════════════════════════
+  api:
+    # "build" significa: construir la imagen desde nuestro código
+    build:
+      context: ../ # Directorio raíz del proyecto
+      dockerfile: src/SmartAssistant.API/Dockerfile # Archivo con instrucciones de build
+    container_name: smart-assistant-api
+    ports:
+      - "8080:8080" # Swagger y API disponibles en puerto 8080
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development # Modo desarrollo (más logs, Swagger activo)
+      - Redis__ConnectionString=redis:6379 # "redis" es el nombre del servicio de arriba
+      - Whisper__ApiUrl=http://whisper:9000 # Docker resuelve "whisper" al IP del contenedor
+      - Gemini__ApiKey=${GEMINI_API_KEY} # Lee la API key de tu entorno
+
+    # "depends_on" define el orden de inicio
+    # La API espera a que Redis esté saludable antes de iniciar
+    depends_on:
+      redis:
+        condition: service_healthy
+      whisper:
+        condition: service_started
+
+# Definición de volúmenes persistentes
+# Los datos aquí sobreviven cuando eliminas contenedores
+volumes:
+  redis_data:
